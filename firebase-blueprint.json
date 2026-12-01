@@ -1,0 +1,265 @@
+{
+  "entities": {
+    "UserProfile": {
+      "title": "UserProfile",
+      "description": "Authenticated BAATPAKKI user profile stored privately per user UID.",
+      "type": "object",
+      "properties": {
+        "uid": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "name": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 120
+        },
+        "email": {
+          "type": "string",
+          "format": "email",
+          "minLength": 3,
+          "maxLength": 254
+        },
+        "photoURL": {
+          "type": "string",
+          "maxLength": 1024
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time"
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": ["uid", "name", "email", "photoURL", "createdAt", "updatedAt"]
+    },
+    "PartyConfirmation": {
+      "title": "PartyConfirmation",
+      "description": "Independent confirmation state for one party at a specific agreement version.",
+      "type": "object",
+      "properties": {
+        "confirmed": { "type": "boolean" },
+        "confirmedByUid": { "type": "string", "maxLength": 128 },
+        "confirmedByEmail": { "type": "string", "maxLength": 254 },
+        "confirmedAt": { "type": "string", "format": "date-time" },
+        "version": { "type": "integer" }
+      },
+      "required": ["confirmed", "confirmedByUid", "confirmedByEmail", "confirmedAt", "version"]
+    },
+    "ChangeRequest": {
+      "title": "ChangeRequest",
+      "description": "Correction request submitted by an authorized participant.",
+      "type": "object",
+      "properties": {
+        "requested": { "type": "boolean" },
+        "message": { "type": "string", "maxLength": 500 },
+        "requestedByUid": { "type": "string", "maxLength": 128 },
+        "requestedByEmail": { "type": "string", "maxLength": 254 },
+        "requestedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["requested", "message", "requestedByUid", "requestedByEmail", "requestedAt"]
+    },
+    "Agreement": {
+      "title": "Agreement",
+      "description": "Two-party service agreement record synchronized in real time between creator and invited party.",
+      "type": "object",
+      "properties": {
+        "agreementId": {
+          "type": "string",
+          "minLength": 3,
+          "maxLength": 40,
+          "pattern": "^[A-Z0-9\\-]+$"
+        },
+        "createdBy": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "createdByEmail": {
+          "type": "string",
+          "format": "email",
+          "minLength": 5,
+          "maxLength": 254,
+          "pattern": "^[^\\s@]+@[^\\s@]+\\.[^\\s@]{2,}$"
+        },
+        "creatorRole": {
+          "type": "string",
+          "enum": ["customer", "provider"]
+        },
+        "title": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 160
+        },
+        "customerName": { "type": "string", "maxLength": 120 },
+        "providerName": { "type": "string", "maxLength": 120 },
+        "customerEmail": { "type": "string", "maxLength": 254 },
+        "providerEmail": { "type": "string", "maxLength": 254 },
+        "serviceDescription": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 500
+        },
+        "agreedPrice": { "type": "number" },
+        "additionalCharges": { "type": "string", "maxLength": 300 },
+        "appointmentDate": { "type": "string", "maxLength": 20 },
+        "appointmentTime": { "type": "string", "maxLength": 40 },
+        "conditions": { "type": "string", "maxLength": 500 },
+        "notes": { "type": "string", "maxLength": 1000 },
+        "originalTranscript": { "type": "string", "maxLength": 2000 },
+        "language": {
+          "type": "string",
+          "enum": ["hi-IN", "bn-IN", "en-IN"]
+        },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" },
+        "status": {
+          "type": "string",
+          "enum": ["pending", "awaiting_confirmation", "changes_requested", "confirmed"]
+        },
+        "version": { "type": "integer" },
+        "customerConfirmation": { "$ref": "PartyConfirmation" },
+        "providerConfirmation": { "$ref": "PartyConfirmation" },
+        "changeRequest": { "$ref": "ChangeRequest" },
+        "sharedWith": { "type": "array" },
+        "participantUids": { "type": "array" },
+        "inviteToken": {
+          "type": "string",
+          "minLength": 16,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        }
+      },
+      "required": [
+        "agreementId",
+        "createdBy",
+        "createdByEmail",
+        "creatorRole",
+        "title",
+        "customerName",
+        "providerName",
+        "customerEmail",
+        "providerEmail",
+        "serviceDescription",
+        "agreedPrice",
+        "additionalCharges",
+        "appointmentDate",
+        "appointmentTime",
+        "conditions",
+        "notes",
+        "originalTranscript",
+        "language",
+        "createdAt",
+        "updatedAt",
+        "status",
+        "version",
+        "customerConfirmation",
+        "providerConfirmation",
+        "changeRequest",
+        "sharedWith",
+        "participantUids",
+        "inviteToken"
+      ]
+    },
+    "AgreementInvite": {
+      "title": "AgreementInvite",
+      "description": "Token-keyed invitation metadata enabling revocable, time-bounded link-based second-party onboarding without exposing counterparty PII.",
+      "type": "object",
+      "properties": {
+        "inviteToken": {
+          "type": "string",
+          "minLength": 16,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "agreementDocId": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "agreementId": {
+          "type": "string",
+          "minLength": 3,
+          "maxLength": 40
+        },
+        "createdBy": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "creatorName": { "type": "string", "maxLength": 120 },
+        "invitedRole": {
+          "type": "string",
+          "enum": ["customer", "provider"]
+        },
+        "title": { "type": "string", "maxLength": 160 },
+        "agreedPrice": { "type": "number" },
+        "appointmentDate": { "type": "string", "maxLength": 20 },
+        "restrictedToEmail": { "type": "boolean" },
+        "revoked": { "type": "boolean" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "expiresAt": { "type": "string", "format": "date-time" }
+      },
+      "required": [
+        "inviteToken",
+        "agreementDocId",
+        "agreementId",
+        "createdBy",
+        "creatorName",
+        "invitedRole",
+        "title",
+        "agreedPrice",
+        "appointmentDate",
+        "restrictedToEmail",
+        "revoked",
+        "createdAt",
+        "expiresAt"
+      ]
+    },
+    "InviteClaim": {
+      "title": "InviteClaim",
+      "description": "Atomic proof-of-possession claim created when a second party accepts an invite link.",
+      "type": "object",
+      "properties": {
+        "uid": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "email": {
+          "type": "string",
+          "minLength": 3,
+          "maxLength": 254
+        },
+        "claimedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["uid", "email", "claimedAt"]
+    }
+  },
+  "firestore": {
+    "/users/{userId}": {
+      "schema": { "$ref": "UserProfile" },
+      "description": "Private user profiles keyed by Firebase Auth UID."
+    },
+    "/agreements/{agreementDocId}": {
+      "schema": { "$ref": "Agreement" },
+      "description": "Two-party service agreements accessible only to creator and invited participants."
+    },
+    "/agreementInvites/{inviteToken}": {
+      "schema": { "$ref": "AgreementInvite" },
+      "description": "Unguessable token-keyed invite descriptors for secure shareable invitation links."
+    },
+    "/agreementInvites/{inviteToken}/claims/{claimUid}": {
+      "schema": { "$ref": "InviteClaim" },
+      "description": "Atomic token possession proof records written alongside joining an agreement."
+    }
+  }
+}

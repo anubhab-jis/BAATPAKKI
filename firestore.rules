@@ -1,0 +1,569 @@
+rules_version = '2';
+
+service cloud.firestore {
+  match /databases/{database}/documents {
+    // Global default-deny safety net
+    match /{document=**} {
+      allow read, write: if false;
+    }
+
+    // --- Global Helpers ---
+    function isValidId(id) {
+      return id is string && id.size() >= 1 && id.size() <= 128 && id.matches('^[a-zA-Z0-9_\\-]+$');
+    }
+
+    function isValidEmail(email) {
+      return email is string
+        && email.size() >= 5
+        && email.size() <= 254
+        && email.matches('^[^\\s@]+@[^\\s@]+\\.[^\\s@]{2,}$');
+    }
+
+    function incoming() {
+      return request.resource.data;
+    }
+
+    function existing() {
+      return resource.data;
+    }
+
+    function isSignedIn() {
+      return request.auth != null;
+    }
+
+    function isVerifiedUser() {
+      return isSignedIn()
+        && request.auth.token.email_verified == true
+        && request.auth.token.email is string
+        && isValidEmail(request.auth.token.email);
+    }
+
+    function userEmailLower() {
+      return request.auth.token.email.lower();
+    }
+
+    // --- Entity Validation Blueprints ---
+    function isValidUser(data) {
+      return data.keys().hasAll(['uid', 'name', 'email', 'photoURL', 'createdAt', 'updatedAt'])
+        && data.keys().hasOnly(['uid', 'name', 'email', 'photoURL', 'createdAt', 'updatedAt'])
+        && isValidId(data.uid)
+        && data.name is string && data.name.size() >= 1 && data.name.size() <= 120
+        && isValidEmail(data.email)
+        && data.photoURL is string && data.photoURL.size() <= 1024
+        && (data.photoURL.size() == 0 || data.photoURL.matches('^https://.*'))
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidConfirmationMap(c) {
+      return c is map
+        && c.keys().hasAll(['confirmed', 'confirmedByUid', 'confirmedByEmail', 'confirmedAt', 'version'])
+        && c.keys().hasOnly(['confirmed', 'confirmedByUid', 'confirmedByEmail', 'confirmedAt', 'version'])
+        && c.confirmed is bool
+        && c.confirmedByUid is string && c.confirmedByUid.size() <= 128
+        && (c.confirmedByUid.size() == 0 || isValidId(c.confirmedByUid))
+        && c.confirmedByEmail is string && c.confirmedByEmail.size() <= 254
+        && (c.confirmedByEmail.size() == 0 || isValidEmail(c.confirmedByEmail))
+        && (c.confirmedAt == null || c.confirmedAt is timestamp)
+        && c.version is int && c.version >= 0 && c.version <= 10000;
+    }
+
+    function isEmptyConfirmationMap(c) {
+      return c.confirmed == false
+        && c.confirmedByUid == ''
+        && c.confirmedByEmail == ''
+        && c.confirmedAt == null
+        && c.version == 0;
+    }
+
+    function isValidChangeRequestMap(cr) {
+      return cr is map
+        && cr.keys().hasAll(['requested', 'message', 'requestedByUid', 'requestedByEmail', 'requestedAt'])
+        && cr.keys().hasOnly(['requested', 'message', 'requestedByUid', 'requestedByEmail', 'requestedAt'])
+        && cr.requested is bool
+        && cr.message is string && cr.message.size() <= 500
+        && cr.requestedByUid is string && cr.requestedByUid.size() <= 128
+        && (cr.requestedByUid.size() == 0 || isValidId(cr.requestedByUid))
+        && cr.requestedByEmail is string && cr.requestedByEmail.size() <= 254
+        && (cr.requestedByEmail.size() == 0 || isValidEmail(cr.requestedByEmail))
+        && (cr.requestedAt == null || cr.requestedAt is timestamp);
+    }
+
+    function isEmptyChangeRequestMap(cr) {
+      return cr.requested == false
+        && cr.message == ''
+        && cr.requestedByUid == ''
+        && cr.requestedByEmail == ''
+        && cr.requestedAt == null;
+    }
+
+    function isValidAgreement(data) {
+      return data.keys().hasAll([
+          'agreementId', 'createdBy', 'createdByEmail', 'creatorRole', 'title',
+          'customerName', 'providerName', 'customerEmail', 'providerEmail',
+          'serviceDescription', 'agreedPrice', 'additionalCharges',
+          'appointmentDate', 'appointmentTime', 'conditions', 'notes',
+          'originalTranscript', 'language', 'createdAt', 'updatedAt',
+          'status', 'version', 'customerConfirmation', 'providerConfirmation',
+          'changeRequest', 'sharedWith', 'participantUids', 'inviteToken'
+        ])
+        && data.keys().hasOnly([
+          'agreementId', 'createdBy', 'createdByEmail', 'creatorRole', 'title',
+          'customerName', 'providerName', 'customerEmail', 'providerEmail',
+          'serviceDescription', 'agreedPrice', 'additionalCharges',
+          'appointmentDate', 'appointmentTime', 'conditions', 'notes',
+          'originalTranscript', 'language', 'createdAt', 'updatedAt',
+          'status', 'version', 'customerConfirmation', 'providerConfirmation',
+          'changeRequest', 'sharedWith', 'participantUids', 'inviteToken'
+        ])
+        && data.agreementId is string && data.agreementId.size() >= 3 && data.agreementId.size() <= 40 && data.agreementId.matches('^[A-Z0-9\\-]+$')
+        && isValidId(data.createdBy)
+        && isValidEmail(data.createdByEmail)
+        && data.creatorRole in ['customer', 'provider']
+        && data.title is string && data.title.size() >= 1 && data.title.size() <= 160
+        && data.customerName is string && data.customerName.size() <= 120
+        && data.providerName is string && data.providerName.size() <= 120
+        && data.customerEmail is string && data.customerEmail.size() <= 254
+        && (data.customerEmail.size() == 0 || isValidEmail(data.customerEmail))
+        && data.providerEmail is string && data.providerEmail.size() <= 254
+        && (data.providerEmail.size() == 0 || isValidEmail(data.providerEmail))
+        && (data.customerEmail.size() == 0 || data.providerEmail.size() == 0 || data.customerEmail != data.providerEmail)
+        && data.serviceDescription is string && data.serviceDescription.size() >= 1 && data.serviceDescription.size() <= 500
+        && (data.agreedPrice == null || (data.agreedPrice is number && data.agreedPrice >= 0 && data.agreedPrice <= 100000000))
+        && data.additionalCharges is string && data.additionalCharges.size() <= 300
+        && data.appointmentDate is string && data.appointmentDate.size() <= 20
+        && (data.appointmentDate.size() == 0 || data.appointmentDate.matches('^\\d{4}-\\d{2}-\\d{2}$'))
+        && data.appointmentTime is string && data.appointmentTime.size() <= 40
+        && data.conditions is string && data.conditions.size() <= 500
+        && data.notes is string && data.notes.size() <= 1000
+        && data.originalTranscript is string && data.originalTranscript.size() <= 2000
+        && data.language in ['hi-IN', 'bn-IN', 'en-IN']
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp
+        && data.status in ['pending', 'awaiting_confirmation', 'changes_requested', 'confirmed']
+        && data.version is int && data.version >= 1 && data.version <= 10000
+        && isValidConfirmationMap(data.customerConfirmation)
+        && isValidConfirmationMap(data.providerConfirmation)
+        && isValidChangeRequestMap(data.changeRequest)
+        && data.sharedWith is list && data.sharedWith.size() <= 2
+        && (data.sharedWith.size() == 0 || isValidEmail(data.sharedWith[0]))
+        && (data.sharedWith.size() < 2 || isValidEmail(data.sharedWith[1]))
+        && data.participantUids is list && data.participantUids.size() >= 1 && data.participantUids.size() <= 2
+        && isValidId(data.participantUids[0])
+        && (data.participantUids.size() < 2 || (isValidId(data.participantUids[1]) && data.participantUids[1] != data.participantUids[0]))
+        && isValidId(data.inviteToken) && data.inviteToken.size() >= 16;
+    }
+
+    function isValidInvite(data) {
+      return data.keys().hasAll([
+          'inviteToken', 'agreementDocId', 'agreementId', 'createdBy',
+          'creatorName', 'invitedRole', 'title', 'agreedPrice',
+          'appointmentDate', 'restrictedToEmail', 'revoked', 'createdAt', 'expiresAt'
+        ])
+        && data.keys().hasOnly([
+          'inviteToken', 'agreementDocId', 'agreementId', 'createdBy',
+          'creatorName', 'invitedRole', 'title', 'agreedPrice',
+          'appointmentDate', 'restrictedToEmail', 'revoked', 'createdAt', 'expiresAt'
+        ])
+        && isValidId(data.inviteToken) && data.inviteToken.size() >= 16
+        && isValidId(data.agreementDocId)
+        && data.agreementId is string && data.agreementId.size() >= 3 && data.agreementId.size() <= 40 && data.agreementId.matches('^[A-Z0-9\\-]+$')
+        && isValidId(data.createdBy)
+        && data.creatorName is string && data.creatorName.size() <= 120
+        && data.invitedRole in ['customer', 'provider']
+        && data.title is string && data.title.size() <= 160
+        && (data.agreedPrice == null || (data.agreedPrice is number && data.agreedPrice >= 0 && data.agreedPrice <= 100000000))
+        && data.appointmentDate is string && data.appointmentDate.size() <= 20
+        && (data.appointmentDate.size() == 0 || data.appointmentDate.matches('^\\d{4}-\\d{2}-\\d{2}$'))
+        && data.restrictedToEmail is bool
+        && data.revoked is bool
+        && data.createdAt is timestamp
+        && data.expiresAt is timestamp;
+    }
+
+    function isAgreementParticipant(data) {
+      return data.createdBy == request.auth.uid
+        || request.auth.uid in data.participantUids
+        || (
+          data.participantUids.size() == 1
+          && (
+            userEmailLower() in data.sharedWith
+            || (data.customerEmail.size() > 0 && data.customerEmail == userEmailLower())
+            || (data.providerEmail.size() > 0 && data.providerEmail == userEmailLower())
+          )
+        );
+    }
+
+    function isCustomerParticipant(data) {
+      return (data.creatorRole == 'customer' && data.createdBy == request.auth.uid)
+        || (
+          data.creatorRole == 'provider'
+          && data.createdBy != request.auth.uid
+          && userEmailLower() != data.createdByEmail
+          && isAgreementParticipant(data)
+          && (data.participantUids.size() < 2 || request.auth.uid in data.participantUids)
+          && (data.customerEmail.size() == 0 || data.customerEmail == userEmailLower())
+        );
+    }
+
+    function isProviderParticipant(data) {
+      return (data.creatorRole == 'provider' && data.createdBy == request.auth.uid)
+        || (
+          data.creatorRole == 'customer'
+          && data.createdBy != request.auth.uid
+          && userEmailLower() != data.createdByEmail
+          && isAgreementParticipant(data)
+          && (data.participantUids.size() < 2 || request.auth.uid in data.participantUids)
+          && (data.providerEmail.size() == 0 || data.providerEmail == userEmailLower())
+        );
+    }
+
+    // --- Collection: users (PII strictly owner-only) ---
+    match /users/{userId} {
+      allow get: if isVerifiedUser() && isValidId(userId) && request.auth.uid == userId;
+      allow list: if false;
+      allow create: if isVerifiedUser()
+        && isValidId(userId)
+        && request.auth.uid == userId
+        && isValidUser(incoming())
+        && incoming().uid == request.auth.uid
+        && incoming().email == userEmailLower()
+        && incoming().createdAt == request.time
+        && incoming().updatedAt == request.time;
+      allow update: if isVerifiedUser()
+        && isValidId(userId)
+        && request.auth.uid == userId
+        && isValidUser(incoming())
+        && incoming().uid == existing().uid
+        && incoming().email == existing().email
+        && incoming().createdAt == existing().createdAt
+        && incoming().updatedAt == request.time
+        && incoming().diff(existing()).affectedKeys().hasOnly(['name', 'photoURL', 'updatedAt']);
+      allow delete: if false;
+    }
+
+    // --- Collection: agreements ---
+    match /agreements/{agreementDocId} {
+      allow get: if isVerifiedUser() && isValidId(agreementDocId) && isAgreementParticipant(existing());
+      allow list: if isVerifiedUser() && isAgreementParticipant(resource.data);
+
+      allow create: if isVerifiedUser()
+        && isValidId(agreementDocId)
+        && isValidAgreement(incoming())
+        && incoming().createdBy == request.auth.uid
+        && incoming().createdByEmail == userEmailLower()
+        && incoming().participantUids.size() == 1
+        && incoming().participantUids[0] == request.auth.uid
+        && incoming().createdAt == request.time
+        && incoming().updatedAt == request.time
+        && incoming().version == 1
+        && incoming().status in ['pending', 'awaiting_confirmation']
+        && isEmptyChangeRequestMap(incoming().changeRequest)
+        && existsAfter(/databases/$(database)/documents/agreementInvites/$(incoming().inviteToken))
+        && (
+          (incoming().creatorRole == 'customer'
+            && incoming().customerEmail == userEmailLower()
+            && incoming().providerEmail != incoming().createdByEmail
+            && (incoming().providerEmail.size() == 0 ? incoming().sharedWith.size() == 0 : incoming().sharedWith == [incoming().providerEmail])
+            && isEmptyConfirmationMap(incoming().providerConfirmation)
+            && (isEmptyConfirmationMap(incoming().customerConfirmation) || (
+              incoming().customerConfirmation.confirmed == true
+              && incoming().customerConfirmation.confirmedByUid == request.auth.uid
+              && incoming().customerConfirmation.confirmedByEmail == userEmailLower()
+              && incoming().customerConfirmation.confirmedAt == request.time
+              && incoming().customerConfirmation.version == 1
+            ))
+          )
+          ||
+          (incoming().creatorRole == 'provider'
+            && incoming().providerEmail == userEmailLower()
+            && incoming().customerEmail != incoming().createdByEmail
+            && (incoming().customerEmail.size() == 0 ? incoming().sharedWith.size() == 0 : incoming().sharedWith == [incoming().customerEmail])
+            && isEmptyConfirmationMap(incoming().customerConfirmation)
+            && (isEmptyConfirmationMap(incoming().providerConfirmation) || (
+              incoming().providerConfirmation.confirmed == true
+              && incoming().providerConfirmation.confirmedByUid == request.auth.uid
+              && incoming().providerConfirmation.confirmedByEmail == userEmailLower()
+              && incoming().providerConfirmation.confirmedAt == request.time
+              && incoming().providerConfirmation.version == 1
+            ))
+          )
+        );
+
+      allow update: if isVerifiedUser()
+        && isValidId(agreementDocId)
+        && isValidAgreement(incoming())
+        && incoming().agreementId == existing().agreementId
+        && incoming().createdBy == existing().createdBy
+        && incoming().createdByEmail == existing().createdByEmail
+        && incoming().creatorRole == existing().creatorRole
+        && incoming().createdAt == existing().createdAt
+        && incoming().updatedAt == request.time
+        && (
+          // Action 1: Join via verified, unexpired, unrevoked invite token claim (strictly 1 -> 2 parties)
+          (
+            existing().status != 'confirmed'
+            && existing().createdBy != request.auth.uid
+            && userEmailLower() != existing().createdByEmail
+            && existing().participantUids.size() == 1
+            && incoming().inviteToken == existing().inviteToken
+            && incoming().diff(existing()).affectedKeys().hasOnly(['participantUids', 'sharedWith', 'customerEmail', 'providerEmail', 'updatedAt'])
+            && incoming().participantUids.size() == 2
+            && incoming().participantUids[0] == existing().participantUids[0]
+            && incoming().participantUids[1] == request.auth.uid
+            && userEmailLower() in incoming().sharedWith
+            && incoming().sharedWith.hasAll(existing().sharedWith)
+            && (
+              (existing().creatorRole == 'customer'
+                && incoming().customerEmail == existing().customerEmail
+                && (existing().providerEmail.size() == 0 || userEmailLower() == existing().providerEmail)
+                && incoming().providerEmail == userEmailLower()
+                && incoming().sharedWith == [userEmailLower()]
+              )
+              ||
+              (existing().creatorRole == 'provider'
+                && incoming().providerEmail == existing().providerEmail
+                && (existing().customerEmail.size() == 0 || userEmailLower() == existing().customerEmail)
+                && incoming().customerEmail == userEmailLower()
+                && incoming().sharedWith == [userEmailLower()]
+              )
+            )
+            && exists(/databases/$(database)/documents/agreementInvites/$(existing().inviteToken))
+            && get(/databases/$(database)/documents/agreementInvites/$(existing().inviteToken)).data.revoked == false
+            && request.time < get(/databases/$(database)/documents/agreementInvites/$(existing().inviteToken)).data.expiresAt
+            && get(/databases/$(database)/documents/agreementInvites/$(existing().inviteToken)).data.agreementDocId == agreementDocId
+            && existsAfter(/databases/$(database)/documents/agreementInvites/$(existing().inviteToken)/claims/$(request.auth.uid))
+          )
+          ||
+          // Action 2: Creator invites/updates counterparty email before 2nd party joins and before confirmation
+          (
+            existing().createdBy == request.auth.uid
+            && existing().status != 'confirmed'
+            && existing().participantUids.size() == 1
+            && incoming().inviteToken == existing().inviteToken
+            && incoming().diff(existing()).affectedKeys().hasOnly(['customerEmail', 'providerEmail', 'sharedWith', 'updatedAt'])
+            && (
+              (existing().creatorRole == 'customer'
+                && incoming().customerEmail == existing().customerEmail
+                && isValidEmail(incoming().providerEmail)
+                && incoming().providerEmail != existing().createdByEmail
+                && incoming().sharedWith == [incoming().providerEmail]
+              )
+              ||
+              (existing().creatorRole == 'provider'
+                && incoming().providerEmail == existing().providerEmail
+                && isValidEmail(incoming().customerEmail)
+                && incoming().customerEmail != existing().createdByEmail
+                && incoming().sharedWith == [incoming().customerEmail]
+              )
+            )
+          )
+          ||
+          // Action 3: Customer independent confirmation (blocks duplicate confirmation and post-confirm overwrite)
+          (
+            isCustomerParticipant(existing())
+            && existing().status != 'confirmed'
+            && !(existing().customerConfirmation.confirmed == true && existing().customerConfirmation.version == existing().version)
+            && incoming().inviteToken == existing().inviteToken
+            && (
+              (
+                request.auth.uid in existing().participantUids
+                && incoming().diff(existing()).affectedKeys().hasOnly(['customerConfirmation', 'status', 'changeRequest', 'updatedAt'])
+              )
+              ||
+              (
+                !(request.auth.uid in existing().participantUids)
+                && existing().participantUids.size() == 1
+                && existing().createdBy != request.auth.uid
+                && existing().customerEmail == userEmailLower()
+                && incoming().diff(existing()).affectedKeys().hasOnly(['customerConfirmation', 'status', 'changeRequest', 'participantUids', 'updatedAt'])
+                && incoming().participantUids == [existing().participantUids[0], request.auth.uid]
+              )
+            )
+            && incoming().version == existing().version
+            && incoming().customerConfirmation.confirmed == true
+            && incoming().customerConfirmation.confirmedByUid == request.auth.uid
+            && incoming().customerConfirmation.confirmedByEmail == userEmailLower()
+            && incoming().customerConfirmation.confirmedAt == request.time
+            && incoming().customerConfirmation.version == existing().version
+            && isEmptyChangeRequestMap(incoming().changeRequest)
+            && (
+              (existing().providerConfirmation.confirmed == true
+                && existing().providerConfirmation.version == existing().version
+                && incoming().status == 'confirmed')
+              ||
+              (!(existing().providerConfirmation.confirmed == true
+                && existing().providerConfirmation.version == existing().version)
+                && incoming().status == 'awaiting_confirmation')
+            )
+          )
+          ||
+          // Action 4: Provider independent confirmation (blocks duplicate confirmation and post-confirm overwrite)
+          (
+            isProviderParticipant(existing())
+            && existing().status != 'confirmed'
+            && !(existing().providerConfirmation.confirmed == true && existing().providerConfirmation.version == existing().version)
+            && incoming().inviteToken == existing().inviteToken
+            && (
+              (
+                request.auth.uid in existing().participantUids
+                && incoming().diff(existing()).affectedKeys().hasOnly(['providerConfirmation', 'status', 'changeRequest', 'updatedAt'])
+              )
+              ||
+              (
+                !(request.auth.uid in existing().participantUids)
+                && existing().participantUids.size() == 1
+                && existing().createdBy != request.auth.uid
+                && existing().providerEmail == userEmailLower()
+                && incoming().diff(existing()).affectedKeys().hasOnly(['providerConfirmation', 'status', 'changeRequest', 'participantUids', 'updatedAt'])
+                && incoming().participantUids == [existing().participantUids[0], request.auth.uid]
+              )
+            )
+            && incoming().version == existing().version
+            && incoming().providerConfirmation.confirmed == true
+            && incoming().providerConfirmation.confirmedByUid == request.auth.uid
+            && incoming().providerConfirmation.confirmedByEmail == userEmailLower()
+            && incoming().providerConfirmation.confirmedAt == request.time
+            && incoming().providerConfirmation.version == existing().version
+            && isEmptyChangeRequestMap(incoming().changeRequest)
+            && (
+              (existing().customerConfirmation.confirmed == true
+                && existing().customerConfirmation.version == existing().version
+                && incoming().status == 'confirmed')
+              ||
+              (!(existing().customerConfirmation.confirmed == true
+                && existing().customerConfirmation.version == existing().version)
+                && incoming().status == 'awaiting_confirmation')
+            )
+          )
+          ||
+          // Action 5: Either authorized party requests corrections (only before final confirmation)
+          (
+            isAgreementParticipant(existing())
+            && existing().status != 'confirmed'
+            && incoming().inviteToken == existing().inviteToken
+            && incoming().diff(existing()).affectedKeys().hasOnly(['changeRequest', 'status', 'updatedAt'])
+            && incoming().version == existing().version
+            && incoming().status == 'changes_requested'
+            && incoming().changeRequest.requested == true
+            && incoming().changeRequest.message.size() >= 1
+            && incoming().changeRequest.requestedByUid == request.auth.uid
+            && incoming().changeRequest.requestedByEmail == userEmailLower()
+            && incoming().changeRequest.requestedAt == request.time
+          )
+          ||
+          // Action 6: Authorized participant proposes amended terms -> MUST bump version & completely reset confirmations
+          // Emails, sharedWith, participantUids, and inviteToken remain immutable here
+          (
+            isAgreementParticipant(existing())
+            && incoming().inviteToken == existing().inviteToken
+            && incoming().diff(existing()).affectedKeys().hasOnly([
+              'title', 'customerName', 'providerName', 'serviceDescription',
+              'agreedPrice', 'additionalCharges', 'appointmentDate', 'appointmentTime',
+              'conditions', 'notes', 'language', 'version', 'status',
+              'customerConfirmation', 'providerConfirmation', 'changeRequest', 'updatedAt'
+            ])
+            && incoming().version == existing().version + 1
+            && incoming().status == 'awaiting_confirmation'
+            && isEmptyConfirmationMap(incoming().customerConfirmation)
+            && isEmptyConfirmationMap(incoming().providerConfirmation)
+            && isEmptyChangeRequestMap(incoming().changeRequest)
+          )
+          ||
+          // Action 7: Creator revokes old invite token & rotates to a fresh unguessable token
+          (
+            existing().createdBy == request.auth.uid
+            && existing().status != 'confirmed'
+            && existing().participantUids.size() == 1
+            && incoming().diff(existing()).affectedKeys().hasOnly(['inviteToken', 'updatedAt'])
+            && incoming().inviteToken != existing().inviteToken
+            && existsAfter(/databases/$(database)/documents/agreementInvites/$(incoming().inviteToken))
+            && getAfter(/databases/$(database)/documents/agreementInvites/$(incoming().inviteToken)).data.agreementDocId == agreementDocId
+            && getAfter(/databases/$(database)/documents/agreementInvites/$(incoming().inviteToken)).data.createdBy == request.auth.uid
+            && getAfter(/databases/$(database)/documents/agreementInvites/$(incoming().inviteToken)).data.revoked == false
+            && (!existsAfter(/databases/$(database)/documents/agreementInvites/$(existing().inviteToken))
+              || getAfter(/databases/$(database)/documents/agreementInvites/$(existing().inviteToken)).data.revoked == true)
+          )
+        );
+
+      allow delete: if isVerifiedUser()
+        && isValidId(agreementDocId)
+        && existing().createdBy == request.auth.uid;
+    }
+
+    // --- Collection: agreementInvites (unguessable, expiring, revocable token-keyed docs) ---
+    match /agreementInvites/{inviteToken} {
+      allow get: if isVerifiedUser()
+        && isValidId(inviteToken)
+        && inviteToken.size() >= 16
+        && (
+          existing().createdBy == request.auth.uid
+          || (!existing().revoked && request.time < existing().expiresAt)
+        );
+      allow list: if false;
+      allow create: if isVerifiedUser()
+        && isValidId(inviteToken)
+        && inviteToken.size() >= 16
+        && isValidInvite(incoming())
+        && incoming().createdBy == request.auth.uid
+        && incoming().inviteToken == inviteToken
+        && incoming().revoked == false
+        && incoming().createdAt == request.time
+        && incoming().expiresAt > request.time
+        && incoming().expiresAt <= request.time + duration.value(30, 'd')
+        && existsAfter(/databases/$(database)/documents/agreements/$(incoming().agreementDocId))
+        && getAfter(/databases/$(database)/documents/agreements/$(incoming().agreementDocId)).data.createdBy == request.auth.uid
+        && getAfter(/databases/$(database)/documents/agreements/$(incoming().agreementDocId)).data.inviteToken == inviteToken;
+      allow update: if isVerifiedUser()
+        && isValidId(inviteToken)
+        && inviteToken.size() >= 16
+        && isValidInvite(incoming())
+        && existing().createdBy == request.auth.uid
+        && incoming().createdBy == existing().createdBy
+        && incoming().inviteToken == existing().inviteToken
+        && incoming().agreementDocId == existing().agreementDocId
+        && incoming().agreementId == existing().agreementId
+        && incoming().creatorName == existing().creatorName
+        && incoming().invitedRole == existing().invitedRole
+        && incoming().title == existing().title
+        && incoming().agreedPrice == existing().agreedPrice
+        && incoming().appointmentDate == existing().appointmentDate
+        && incoming().restrictedToEmail == existing().restrictedToEmail
+        && incoming().createdAt == existing().createdAt
+        && incoming().expiresAt == existing().expiresAt
+        && incoming().diff(existing()).affectedKeys().hasOnly(['revoked'])
+        && existing().revoked == false
+        && incoming().revoked == true;
+      allow delete: if isVerifiedUser()
+        && isValidId(inviteToken)
+        && existing().createdBy == request.auth.uid;
+
+      match /claims/{claimUid} {
+        allow get: if isVerifiedUser()
+          && isValidId(inviteToken)
+          && isValidId(claimUid)
+          && (
+            request.auth.uid == claimUid
+            || get(/databases/$(database)/documents/agreementInvites/$(inviteToken)).data.createdBy == request.auth.uid
+          );
+        allow list: if false;
+        allow create: if isVerifiedUser()
+          && isValidId(inviteToken)
+          && isValidId(claimUid)
+          && request.auth.uid == claimUid
+          && exists(/databases/$(database)/documents/agreementInvites/$(inviteToken))
+          && get(/databases/$(database)/documents/agreementInvites/$(inviteToken)).data.revoked == false
+          && request.time < get(/databases/$(database)/documents/agreementInvites/$(inviteToken)).data.expiresAt
+          && get(/databases/$(database)/documents/agreementInvites/$(inviteToken)).data.createdBy != request.auth.uid
+          && incoming().keys().hasAll(['uid', 'email', 'claimedAt'])
+          && incoming().keys().hasOnly(['uid', 'email', 'claimedAt'])
+          && incoming().uid == request.auth.uid
+          && incoming().email == userEmailLower()
+          && incoming().claimedAt == request.time
+          && getAfter(/databases/$(database)/documents/agreements/$(get(/databases/$(database)/documents/agreementInvites/$(inviteToken)).data.agreementDocId)).data.participantUids.size() == 2
+          && request.auth.uid in getAfter(/databases/$(database)/documents/agreements/$(get(/databases/$(database)/documents/agreementInvites/$(inviteToken)).data.agreementDocId)).data.participantUids;
+        allow update, delete: if false;
+      }
+    }
+  }
+}

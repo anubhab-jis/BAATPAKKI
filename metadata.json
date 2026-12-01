@@ -1,0 +1,6 @@
+{
+  "name": "BAATPAKKI",
+  "description": "BAATPAKKI – Your Voice-First Agreement Assistant for India. Speak naturally in Hindi, Bengali, or English to capture, verify, save, search, and share local service agreements.",
+  "requestFramePermissions": ["microphone"],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}
